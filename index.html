@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07111f">
+  <meta name="description" content="AK AI — a personal AI assistant experience by AK DEVELOP.">
+  <meta name="color-scheme" content="dark">
+  <title>AK AI — Personal Assistant</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="AK AI home">
+        <span class="brand-mark" aria-hidden="true">AK</span>
+        <span class="brand-copy"><strong>AK AI</strong><small>PERSONAL ASSISTANT</small></span>
+      </a>
+      <div class="topbar-actions">
+        <span class="mode-pill"><span class="status-dot"></span> LOCAL MODE</span>
+        <button class="icon-button" id="install-button" type="button" aria-label="Install AK AI" title="Install app">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <section class="hero" aria-label="Assistant status">
+        <div class="reactor-wrap">
+          <div class="reactor-ring ring-one"></div>
+          <div class="reactor-ring ring-two"></div>
+          <div class="reactor-core"><span>AK</span></div>
+          <span class="orbit-dot dot-one"></span><span class="orbit-dot dot-two"></span>
+        </div>
+        <div class="hero-copy">
+          <p class="eyebrow">YOUR PERSONAL ASSISTANT</p>
+          <h1>At your command<span>.</span></h1>
+          <p class="hero-subtitle">Good to see you. What can I help you with?</p>
+        </div>
+      </section>
+
+      <section class="workspace" aria-label="Chat with AK AI">
+        <div class="chat-heading">
+          <div><span class="section-kicker">CONVERSATION</span><h2>Chat interface</h2></div>
+          <button class="text-button" id="clear-button" type="button">Clear chat</button>
+        </div>
+
+        <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions text">
+          <div class="welcome-card" id="welcome-card">
+            <span class="welcome-icon">✦</span>
+            <div><strong>AK AI is ready.</strong><p>This first version runs in local demo mode. Try a quick command below.</p></div>
+          </div>
+        </div>
+
+        <div class="quick-prompts" aria-label="Suggested messages">
+          <button type="button" data-prompt="What time is it?">✧ Time</button>
+          <button type="button" data-prompt="Who created you?">✧ Creator</button>
+          <button type="button" data-prompt="What can you do?">✧ Help</button>
+        </div>
+
+        <form class="composer" id="chat-form">
+          <label class="sr-only" for="message-input">Message AK AI</label>
+          <textarea id="message-input" rows="1" maxlength="2000" placeholder="Message AK AI..." autocomplete="off"></textarea>
+          <div class="composer-actions">
+            <button class="icon-button mic-button" id="mic-button" type="button" aria-label="Speak a message" title="Voice input">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg>
+            </button>
+            <button class="send-button" type="submit"><span>Send</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4 14-3-6-7-1Z"/><path d="m12 13 7-8"/></svg></button>
+          </div>
+        </form>
+        <p class="composer-note" id="composer-note">Enter to send · Shift + Enter for a new line</p>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>DESIGNED & BUILT BY <strong>AK DEVELOP</strong></span>
+      <span class="footer-tag">AK AI <i>™</i></span>
+    </footer>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

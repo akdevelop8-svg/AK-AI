@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "AK AI — Personal Assistant",
+  "short_name": "AK AI",
+  "description": "A personal assistant experience by AK DEVELOP.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050b14",
+  "theme_color": "#07111f",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
