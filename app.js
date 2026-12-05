@@ -87,7 +87,7 @@
     const text = message.toLowerCase().trim();
     const now = new Date();
 
-    if (/^(hi|hello|hey|selam|ሰላም|ሄይ)\b?/.test(text)) {
+    if (/^(hi|hello|hey|selam|ሰላም|ሄይ)/.test(text)) {
       return "Hello! I'm AK AI, your personal assistant prototype. How can I help you today?";
     }
     if (/(time|ሰዓት)/.test(text)) {
