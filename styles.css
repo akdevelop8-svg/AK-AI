@@ -115,3 +115,51 @@ button { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+/* Private access gate and AI privacy notices */
+.access-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background:
+    radial-gradient(ellipse at 50% 5%, rgba(31,105,159,.28), transparent 48%),
+    rgba(3, 9, 17, .97);
+}
+.access-gate.hidden { display: none; }
+.access-card {
+  width: min(100%, 390px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 30px 24px 24px;
+  border: 1px solid rgba(84,217,242,.24);
+  border-radius: 22px;
+  background: linear-gradient(145deg, rgba(13,29,47,.98), rgba(7,17,30,.99));
+  box-shadow: 0 22px 70px rgba(0,0,0,.42), inset 0 1px rgba(255,255,255,.025);
+  text-align: center;
+}
+.access-mark { margin-bottom: 24px; width: 54px; height: 54px; font-size: 16px; }
+.access-card h1 { margin: 8px 0; font-size: 27px; letter-spacing: -.05em; }
+.access-copy { margin: 0 0 20px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.access-card input {
+  width: 100%;
+  height: 46px;
+  padding: 0 13px;
+  border: 1px solid rgba(123,184,222,.2);
+  border-radius: 11px;
+  outline: none;
+  background: rgba(3,12,22,.8);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.access-card input:focus { border-color: rgba(84,217,242,.7); box-shadow: 0 0 0 3px rgba(84,217,242,.08); }
+.access-submit { width: 100%; height: 43px; justify-content: center; margin-top: 12px; }
+.access-submit:disabled, .send-button:disabled { opacity: .55; cursor: wait; }
+.access-note { min-height: 18px; margin: 13px 0 0; color: #a7c2d7; font-size: 10px; line-height: 1.5; }
+.privacy-note { margin: 14px 0 0; color: #d9b77e; font-size: 9px; line-height: 1.55; }
+.privacy-inline { margin: 9px 3px 0; color: #8297a9; font-size: 9px; line-height: 1.5; }
+.app-shell[aria-hidden="true"] { visibility: hidden; }
