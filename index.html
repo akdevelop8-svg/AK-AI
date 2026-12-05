@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07111f">
-  <meta name="description" content="AK AI — a personal AI assistant experience by AK DEVELOP.">
+  <meta name="description" content="AK AI — a private development assistant by AK DEVELOP.">
   <meta name="color-scheme" content="dark">
   <title>AK AI — Personal Assistant</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -12,14 +12,28 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div class="app-shell">
+  <section class="access-gate" id="access-gate" aria-labelledby="access-title">
+    <form class="access-card" id="access-form">
+      <div class="brand-mark access-mark" aria-hidden="true">AK</div>
+      <p class="eyebrow">PRIVATE DEVELOPMENT BUILD</p>
+      <h1 id="access-title">Welcome back.</h1>
+      <p class="access-copy">Enter your private access code to open AK AI.</p>
+      <label class="sr-only" for="access-input">Private access code</label>
+      <input id="access-input" type="password" autocomplete="current-password" placeholder="Private access code" required maxlength="160">
+      <button class="send-button access-submit" id="access-submit" type="submit">Unlock AK AI</button>
+      <p class="access-note" id="access-note" role="status">Only the owner should use this private test build.</p>
+      <p class="privacy-note">Free Gemini testing may be reviewed by Google. Do not enter passwords, private personal details, or confidential business information.</p>
+    </form>
+  </section>
+
+  <div class="app-shell" id="app-shell" aria-hidden="true">
     <header class="topbar">
       <a class="brand" href="/" aria-label="AK AI home">
         <span class="brand-mark" aria-hidden="true">AK</span>
-        <span class="brand-copy"><strong>AK AI</strong><small>PERSONAL ASSISTANT</small></span>
+        <span class="brand-copy"><strong>AK AI</strong><small>PRIVATE DEVELOPMENT BUILD</small></span>
       </a>
       <div class="topbar-actions">
-        <span class="mode-pill"><span class="status-dot"></span> LOCAL MODE</span>
+        <span class="mode-pill"><span class="status-dot"></span> PRIVATE BETA</span>
         <button class="icon-button" id="install-button" type="button" aria-label="Install AK AI" title="Install app">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"/></svg>
         </button>
@@ -35,9 +49,9 @@
           <span class="orbit-dot dot-one"></span><span class="orbit-dot dot-two"></span>
         </div>
         <div class="hero-copy">
-          <p class="eyebrow">YOUR PERSONAL ASSISTANT</p>
+          <p class="eyebrow">YOUR DEVELOPMENT ASSISTANT</p>
           <h1>At your command<span>.</span></h1>
-          <p class="hero-subtitle">Good to see you. What can I help you with?</p>
+          <p class="hero-subtitle">AK AI is ready to help build, plan and create.</p>
         </div>
       </section>
 
@@ -50,27 +64,28 @@
         <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions text">
           <div class="welcome-card" id="welcome-card">
             <span class="welcome-icon">✦</span>
-            <div><strong>AK AI is ready.</strong><p>This first version runs in local demo mode. Try a quick command below.</p></div>
+            <div><strong>AK AI is ready.</strong><p>Ask about software development, product ideas, learning, planning or business workflows.</p></div>
           </div>
         </div>
 
         <div class="quick-prompts" aria-label="Suggested messages">
-          <button type="button" data-prompt="What time is it?">✧ Time</button>
-          <button type="button" data-prompt="Who created you?">✧ Creator</button>
-          <button type="button" data-prompt="What can you do?">✧ Help</button>
+          <button type="button" data-prompt="Help me plan the next AK AI feature.">✧ Plan a feature</button>
+          <button type="button" data-prompt="Review this software idea and suggest improvements.">✧ Review an idea</button>
+          <button type="button" data-prompt="Create a simple development task plan for today.">✧ Plan my work</button>
         </div>
 
         <form class="composer" id="chat-form">
           <label class="sr-only" for="message-input">Message AK AI</label>
-          <textarea id="message-input" rows="1" maxlength="2000" placeholder="Message AK AI..." autocomplete="off"></textarea>
+          <textarea id="message-input" rows="1" maxlength="3000" placeholder="Message AK AI..." autocomplete="off"></textarea>
           <div class="composer-actions">
             <button class="icon-button mic-button" id="mic-button" type="button" aria-label="Speak a message" title="Voice input">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg>
             </button>
-            <button class="send-button" type="submit"><span>Send</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4 14-3-6-7-1Z"/><path d="m12 13 7-8"/></svg></button>
+            <button class="send-button" id="send-button" type="submit"><span>Send</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4 14-3-6-7-1Z"/><path d="m12 13 7-8"/></svg></button>
           </div>
         </form>
         <p class="composer-note" id="composer-note">Enter to send · Shift + Enter for a new line</p>
+        <p class="privacy-inline">Private beta · Chat history stays on this device · Do not submit sensitive or confidential information</p>
       </section>
     </main>
 
