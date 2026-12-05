@@ -154,10 +154,13 @@
   }
 
   async function askAkAi() {
-    const recent = history.slice(-12).map(item => ({
+    const recent = history.slice(-8).map(item => ({
       role: item.role,
       text: item.text
     }));
+    while (recent.length > 1 && recent.reduce((sum, item) => sum + item.text.length, 0) > 12000) {
+      recent.shift();
+    }
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: {
