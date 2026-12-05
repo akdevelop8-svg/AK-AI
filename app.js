@@ -2,31 +2,41 @@
   "use strict";
 
   const STORAGE_KEY = "ak-ai-chat-v1";
+  const SESSION_KEY = "ak-ai-session-code";
   const messagesEl = document.getElementById("messages");
   const form = document.getElementById("chat-form");
   const input = document.getElementById("message-input");
+  const sendButton = document.getElementById("send-button");
   const micButton = document.getElementById("mic-button");
   const installButton = document.getElementById("install-button");
   const clearButton = document.getElementById("clear-button");
   const toastEl = document.getElementById("toast");
   const composerNote = document.getElementById("composer-note");
+  const accessGate = document.getElementById("access-gate");
+  const appShell = document.getElementById("app-shell");
+  const accessForm = document.getElementById("access-form");
+  const accessInput = document.getElementById("access-input");
+  const accessNote = document.getElementById("access-note");
+  const accessSubmit = document.getElementById("access-submit");
 
   let history = [];
   let installPrompt = null;
   let toastTimer = null;
   let recognition = null;
+  let accessCode = "";
+  let sending = false;
 
   function showToast(message) {
     toastEl.textContent = message;
     toastEl.classList.add("show");
     window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 2600);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 3000);
   }
 
   function saveHistory() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(history.slice(-80)));
-    } catch (error) {
+    } catch {
       showToast("Chat history could not be saved on this device.");
     }
   }
@@ -34,14 +44,11 @@
   function renderMessage(item) {
     const wrapper = document.createElement("article");
     wrapper.className = "message " + (item.role === "user" ? "user" : "assistant");
-
     const body = document.createElement("div");
     body.textContent = item.text;
-
     const meta = document.createElement("span");
     meta.className = "message-meta";
     meta.textContent = (item.role === "user" ? "YOU" : "AK AI") + " · " + item.time;
-
     wrapper.append(body, meta);
     messagesEl.appendChild(wrapper);
   }
@@ -60,6 +67,7 @@
     renderMessage(item);
     saveHistory();
     scrollToLatest();
+    return item;
   }
 
   function loadHistory() {
@@ -74,7 +82,6 @@
     } catch {
       history = [];
     }
-
     if (history.length) {
       const welcome = document.getElementById("welcome-card");
       if (welcome) welcome.remove();
@@ -83,41 +90,127 @@
     }
   }
 
-  function localReply(message) {
-    const text = message.toLowerCase().trim();
-    const now = new Date();
-
-    if (/^(hi|hello|hey|selam|ሰላም|ሄይ)/.test(text)) {
-      return "Hello! I'm AK AI, your personal assistant prototype. How can I help you today?";
+  async function verifyAccessCode(code) {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-ak-access-code": code
+      },
+      body: JSON.stringify({ action: "check" })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error || "Could not unlock AK AI.");
+      error.code = data.code || "";
+      throw error;
     }
-    if (/(time|ሰዓት)/.test(text)) {
-      return "The time on this device is " + new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(now) + ".";
-    }
-    if (/(date|today|ቀን|ዛሬ)/.test(text)) {
-      return "Today is " + new Intl.DateTimeFormat(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(now) + ".";
-    }
-    if (/(who (made|created)|creator|developer|አንተን ማን)/.test(text)) {
-      return "I was designed as AK AI by AK DEVELOP.";
-    }
-    if (/(what can you do|help|features|እርዳታ|ምን ትችላለህ)/.test(text)) {
-      return "This first version can save chat on this device, answer a few local demo commands, use supported browser speech-to-text and text-to-speech, and install as a PWA. A real AI model and cloud sync are not connected yet.";
-    }
-    if (/(your name|who are you|ማን ነህ)/.test(text)) {
-      return "I'm AK AI — your personal assistant experience by AK DEVELOP.";
-    }
-    return "I'm running in LOCAL DEMO mode, so I don't have a connected AI brain yet. The chat interface, local history and supported voice features are ready. The next build step is a secure AI backend.";
+    return true;
   }
 
-  function sendMessage(rawText) {
+  function unlockApp(code) {
+    accessCode = code;
+    accessGate.classList.add("hidden");
+    appShell.removeAttribute("aria-hidden");
+    accessNote.textContent = "Private access verified.";
+    input.focus();
+  }
+
+  accessForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const code = accessInput.value.trim();
+    if (!code) return;
+    accessSubmit.disabled = true;
+    accessSubmit.textContent = "Checking...";
+    accessNote.textContent = "Verifying your private access…";
+    try {
+      await verifyAccessCode(code);
+      sessionStorage.setItem(SESSION_KEY, code);
+      unlockApp(code);
+    } catch (error) {
+      accessNote.textContent = error.message;
+      if (error.code === "SETUP_REQUIRED") {
+        accessNote.textContent += " The owner must finish the Vercel setup first.";
+      }
+      accessInput.select();
+    } finally {
+      accessSubmit.disabled = false;
+      accessSubmit.textContent = "Unlock AK AI";
+    }
+  });
+
+  try {
+    const savedCode = sessionStorage.getItem(SESSION_KEY);
+    if (savedCode) {
+      verifyAccessCode(savedCode)
+        .then(() => unlockApp(savedCode))
+        .catch(() => {
+          sessionStorage.removeItem(SESSION_KEY);
+          accessGate.classList.remove("hidden");
+        });
+    }
+  } catch {
+    // The user can still unlock manually if session storage is unavailable.
+  }
+
+  async function askAkAi() {
+    const recent = history.slice(-12).map(item => ({
+      role: item.role,
+      text: item.text
+    }));
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-ak-access-code": accessCode
+      },
+      body: JSON.stringify({ messages: recent })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error || "AK AI could not answer.");
+      error.code = data.code || "";
+      throw error;
+    }
+    return data.reply;
+  }
+
+  async function sendMessage(rawText) {
     const text = String(rawText || "").trim();
-    if (!text) return;
+    if (!text || sending) return;
+    if (!accessCode) {
+      showToast("Unlock AK AI first.");
+      return;
+    }
+
     const welcome = document.getElementById("welcome-card");
     if (welcome) welcome.remove();
 
     addMessage("user", text);
     input.value = "";
     resizeInput();
-    window.setTimeout(() => addMessage("assistant", localReply(text)), 260);
+    sending = true;
+    sendButton.disabled = true;
+    sendButton.querySelector("span").textContent = "Thinking";
+
+    try {
+      const answer = await askAkAi();
+      addMessage("assistant", answer);
+    } catch (error) {
+      addMessage("assistant", error.message);
+      if (error.code === "UNAUTHORIZED") {
+        accessCode = "";
+        sessionStorage.removeItem(SESSION_KEY);
+        appShell.setAttribute("aria-hidden", "true");
+        accessGate.classList.remove("hidden");
+        accessNote.textContent = "Your access code was rejected. Please sign in again.";
+      }
+    } finally {
+      sending = false;
+      sendButton.disabled = false;
+      sendButton.querySelector("span").textContent = "Send";
+      input.focus();
+    }
   }
 
   function resizeInput() {
@@ -161,7 +254,7 @@
     const title = document.createElement("strong");
     title.textContent = "AK AI is ready.";
     const detail = document.createElement("p");
-    detail.textContent = "This first version runs in local demo mode. Try a quick command below.";
+    detail.textContent = "Ask about software development, product ideas, learning, planning or business workflows.";
     copy.append(title, detail);
     welcome.append(icon, copy);
     messagesEl.appendChild(welcome);
@@ -176,12 +269,10 @@
       composerNote.textContent = "Voice input is not supported by this browser · Enter to send";
       return;
     }
-
     recognition = new SpeechRecognition();
-    recognition.lang = "en-US";
+    recognition.lang = "am-ET";
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
-
     recognition.addEventListener("start", () => {
       micButton.classList.add("listening");
       micButton.setAttribute("aria-label", "Listening");
@@ -206,13 +297,9 @@
         ? "Microphone permission was denied."
         : "Voice input stopped. Please try again.");
     });
-
     micButton.addEventListener("click", () => {
-      try {
-        recognition.start();
-      } catch {
-        showToast("Voice input is already active.");
-      }
+      try { recognition.start(); }
+      catch { showToast("Voice input is already active."); }
     });
   }
 
@@ -222,13 +309,11 @@
       installPrompt = event;
       installButton.classList.add("visible");
     });
-
     window.addEventListener("appinstalled", () => {
       installPrompt = null;
       installButton.classList.remove("visible");
       showToast("AK AI was installed successfully.");
     });
-
     installButton.addEventListener("click", async () => {
       if (!installPrompt) {
         showToast("Open your browser menu and choose “Install app” or “Add to Home screen”.");
@@ -243,7 +328,6 @@
 
   function setupSpeechOutput() {
     if (!("speechSynthesis" in window)) return;
-    // Voice output is intentionally opt-in: tap an assistant reply to hear it.
     messagesEl.addEventListener("click", event => {
       const message = event.target.closest(".message.assistant");
       if (!message) return;
@@ -251,7 +335,7 @@
       if (!text || !text.textContent) return;
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text.textContent);
-      utterance.lang = "en-US";
+      utterance.lang = /[\u1200-\u137F]/.test(text.textContent) ? "am-ET" : "en-US";
       window.speechSynthesis.speak(utterance);
       showToast("Playing assistant reply.");
     });
