@@ -56,16 +56,16 @@ module.exports = async function handler(req, res) {
     });
   }
 
+  if (rateLimited(req)) {
+    return res.status(429).json({ code: "LOCAL_RATE_LIMIT", error: "Too many attempts. Please wait one minute and try again." });
+  }
+
   const suppliedCode = req.headers["x-ak-access-code"];
   if (!safeEqual(suppliedCode, expectedCode)) {
     return res.status(401).json({ code: "UNAUTHORIZED", error: "That access code is not correct." });
   }
 
   if (body.action === "check") return res.status(200).json({ ok: true });
-
-  if (rateLimited(req)) {
-    return res.status(429).json({ code: "LOCAL_RATE_LIMIT", error: "Too many requests. Please wait one minute and try again." });
-  }
 
   if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > MAX_MESSAGES) {
     return res.status(400).json({ error: "Send between 1 and 12 recent messages." });
