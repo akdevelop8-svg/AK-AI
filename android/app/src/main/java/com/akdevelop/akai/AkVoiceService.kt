@@ -275,7 +275,8 @@ class AkVoiceService : Service() {
 
     private fun processTranscript(raw: String) {
         val heard = cleanTranscript(raw)
-        // Match longer wake phrases first so "hey AK AI" is not parsed as command "AI".\n        val wakePhrases = listOf("hey ak ai", "okay ak ai", "ok ak ai", "hey a k", "okay a k", "ok a k", "hey ak", "okay ak", "ok ak", "ak ai", "a k", "ak", "ኤ ኬ", "ኤኬ")
+        // Match longer wake phrases first so "hey AK AI" is not parsed as command "AI".
+        val wakePhrases = listOf("hey ak ai", "okay ak ai", "ok ak ai", "hey a k", "okay a k", "ok a k", "hey ak", "okay ak", "ok ak", "ak ai", "a k", "ak", "ኤ ኬ", "ኤኬ")
         var command: String? = null
         for (phrase in wakePhrases) {
             if (heard == phrase) { command = ""; break }
