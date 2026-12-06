@@ -65,6 +65,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var pendingBackgroundStart = false
     private var cameraPermissionAsked = false
     private var notificationPermissionAsked = false
+    private var speechLanguage = "am-ET"
 
     private lateinit var status: TextView
     private lateinit var conversation: TextView
@@ -140,7 +141,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val mic = Button(this).apply {
             text = "🎙 ተናገር"
-            setOnClickListener { startListening() }
+            setOnClickListener { speechLanguage = "am-ET"; startListening() }
         }
         sendButton = Button(this).apply {
             text = "ላክ"
@@ -483,7 +484,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun startListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            say("የድምፅ መለየት አገልግሎት በስልኩ ላይ አልተገኘም።")
+            setStatus("የድምፅ መቀበያ አገልግሎት አልተገኘም። Google app / Speech Servicesን አዘምንና እንደገና ሞክር።")
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -491,36 +492,94 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
             return
         }
-        recognizer?.destroy()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { speech ->
+
+        // The foreground listener and the in-app button must not compete for the microphone.
+        runCatching { stopService(Intent(this, AkVoiceService::class.java)) }
+        destroyRecognizer()
+
+        try {
+            val speech = SpeechRecognizer.createSpeechRecognizer(this)
+            recognizer = speech
             speech.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { setStatus("እየሰማሁ ነው...") }
-                override fun onBeginningOfSpeech() {}
+                override fun onReadyForSpeech(params: Bundle?) {
+                    setStatus(if (speechLanguage == "am-ET") "እየሰማሁ ነው... በአማርኛ ተናገር።" else "እየሰማሁ ነው... Speak clearly in English.")
+                }
+                override fun onBeginningOfSpeech() {
+                    setStatus("ድምፅህን እየሰማሁ ነው...")
+                }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { setStatus("ድምፅህን እየተረጎምኩ ነው...") }
+                override fun onEndOfSpeech() {
+                    setStatus("የተናገርከውን እየተረጎምኩ ነው...")
+                }
                 override fun onError(error: Int) {
-                    setStatus("ድምፅህ አልተለየም። እንደገና ሞክር።")
+                    destroyRecognizer()
+                    if ((error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                         error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) &&
+                        speechLanguage != "en-US") {
+                        speechLanguage = "en-US"
+                        setStatus("የአማርኛ ድምፅ መለየት በስልኩ ላይ አልተገኘም። English እየሞከርኩ ነው...")
+                        mainHandler.postDelayed({ startListening() }, 700)
+                        return
+                    }
+                    val message = when (error) {
+                        SpeechRecognizer.ERROR_AUDIO ->
+                            "የማይክሮፎን ድምፅ ማንበብ አልተቻለም። ማይክሮፎኑን እና የስልኩን ድምፅ ቅንብር ፈትሽ።"
+                        SpeechRecognizer.ERROR_CLIENT ->
+                            "የድምፅ አገልግሎቱ ተቋርጧል። አፑን እንደገና ክፈትና ሞክር።"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                            "የማይክሮፎን ፈቃድ የለውም። Settings > Apps > AK AI > Permissions > Microphone ውስጥ Allow አድርግ።"
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                            "የድምፅ መለየት ኔትወርክ ችግር አለበት። Internetን ፈትሽና እንደገና ሞክር።"
+                        SpeechRecognizer.ERROR_NO_MATCH ->
+                            "ድምፅህን ተቀብዬ መለየት አልቻልኩም። በቀስታና በግልጽ እንደገና ተናገር።"
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                            "የድምፅ አገልግሎቱ በሌላ ማዳመጥ ተይዟል። ሌላ የድምፅ አፕ ዝጋና እንደገና ሞክር።"
+                        SpeechRecognizer.ERROR_SERVER ->
+                            "የድምፅ አገልግሎቱ ሰርቨር ስህተት አጋጥሞታል። ትንሽ ቆይተህ ሞክር።"
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                            "ምንም ድምፅ አልተሰማም። ማይክሮፎኑ አጠገብ ተናገርና ሞክር።"
+                        else -> "የድምፅ መለየት ስህተት ተፈጥሯል (code $error)። እንደገና ሞክር።"
+                    }
+                    setStatus(message)
                 }
                 override fun onResults(results: Bundle?) {
                     val words = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull().orEmpty()
-                    if (words.isNotBlank()) sendMessage(words)
-                    else setStatus("ምንም የተለየ ንግግር የለም።")
+                    destroyRecognizer()
+                    if (words.isNotBlank()) {
+                        setStatus("የተሰማው: $words")
+                        sendMessage(words)
+                    } else {
+                        setStatus("ምንም ንግግር አልተለየም። እንደገና ሞክር።")
+                    }
                 }
-                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull().orEmpty()
+                    if (partial.isNotBlank()) setStatus("እየሰማሁ: $partial")
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+
+            val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "am-ET")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "am-ET")
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLanguage)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, speechLanguage)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
             }
-            runCatching { speech.startListening(intent) }
-                .onFailure { setStatus("ማይክሮፎኑን ማስነሳት አልተቻለም።") }
+            setStatus(if (speechLanguage == "am-ET") "ማይክሮፎኑን እያዘጋጀሁ ነው..." else "English voice recognition is starting...")
+            speech.startListening(request)
+        } catch (error: Exception) {
+            destroyRecognizer()
+            setStatus("ማይክሮፎኑን ማስነሳት አልተቻለም: ${error.message ?: "Unknown error"}")
         }
     }
 
