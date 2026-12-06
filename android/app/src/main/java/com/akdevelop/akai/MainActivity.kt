@@ -49,7 +49,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private const val REQUEST_MIC = 10
         private const val REQUEST_CAMERA = 11
         private const val REQUEST_BG_MIC = 12
-        private const val REQUEST_BG_CAMERA = 13
         private const val REQUEST_BG_NOTIFICATIONS = 14
     }
 
@@ -63,7 +62,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var waitingForTorchPermission = false
     private var waitingForSpeechPermission = false
     private var pendingBackgroundStart = false
-    private var cameraPermissionAsked = false
     private var notificationPermissionAsked = false
     private var speechLanguage = "am-ET"
 
@@ -216,11 +214,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (!pendingBackgroundStart) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_BG_MIC)
-            return
-        }
-        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED && !cameraPermissionAsked) {
-            cameraPermissionAsked = true
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_BG_CAMERA)
             return
         }
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -603,7 +596,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     setStatus("ዳራ ማዳመጥ ለመጀመር የማይክሮፎን ፈቃድ ያስፈልጋል።")
                 }
             }
-            REQUEST_BG_CAMERA, REQUEST_BG_NOTIFICATIONS -> continueBackgroundSetup()
+            REQUEST_BG_NOTIFICATIONS -> continueBackgroundSetup()
             REQUEST_MIC -> {
                 if (granted && waitingForSpeechPermission) {
                     waitingForSpeechPermission = false
