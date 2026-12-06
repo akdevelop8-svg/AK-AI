@@ -512,9 +512,9 @@ class AkVoiceService : Service() {
 class AkAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile private var active: AkAccessibilityService? = null
-        fun perform(action: Int): Boolean = active?.runCatching {
-            performGlobalAction(action)
-        }?.getOrDefault(false) ?: false
+        fun perform(action: Int): Boolean = active?.let { service ->
+            runCatching { service.performGlobalAction(action) }.getOrDefault(false)
+        } ?: false
     }
 
     override fun onServiceConnected() {
