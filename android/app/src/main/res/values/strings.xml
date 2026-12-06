@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ak_accessibility_description">Allows AK AI to run Android navigation actions you explicitly request, such as Back, Home, Recents, notifications, quick settings, and lock screen. It does not read screen content.</string>
+</resources>

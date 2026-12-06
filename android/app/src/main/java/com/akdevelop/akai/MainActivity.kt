@@ -48,6 +48,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private const val KEY_ALIAS = "AK_AI_ACCESS_CODE_KEY"
         private const val REQUEST_MIC = 10
         private const val REQUEST_CAMERA = 11
+        private const val REQUEST_BG_MIC = 12
+        private const val REQUEST_BG_CAMERA = 13
+        private const val REQUEST_BG_NOTIFICATIONS = 14
     }
 
     private val worker = Executors.newSingleThreadExecutor()
@@ -59,6 +62,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var torchOn = false
     private var waitingForTorchPermission = false
     private var waitingForSpeechPermission = false
+    private var pendingBackgroundStart = false
+    private var cameraPermissionAsked = false
+    private var notificationPermissionAsked = false
 
     private lateinit var status: TextView
     private lateinit var conversation: TextView
@@ -161,6 +167,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tools.addView(phone, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         tools.addView(access, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+        val voiceControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val backgroundListen = Button(this).apply {
+            text = "AK! ዳራ ማዳመጥ ጀምር"
+            setOnClickListener { startBackgroundListening() }
+        }
+        val stopBackground = Button(this).apply {
+            text = "ማዳመጥ አቁም"
+            setOnClickListener { stopBackgroundListening() }
+        }
+        voiceControls.addView(backgroundListen, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        voiceControls.addView(stopBackground, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val accessibility = Button(this).apply {
+            text = "የሙሉ መቆጣጠሪያ ፈቃድ (Accessibility)"
+            setOnClickListener {
+                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    .onFailure { setStatus("Accessibility Settings መክፈት አልተቻለም።") }
+            }
+        }
+
         root.addView(heading)
         root.addView(tagline)
         root.addView(status)
@@ -172,7 +201,54 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         ))
         root.addView(row)
         root.addView(tools)
+        root.addView(voiceControls)
+        root.addView(accessibility)
         setContentView(root)
+    }
+
+    private fun startBackgroundListening() {
+        pendingBackgroundStart = true
+        continueBackgroundSetup()
+    }
+
+    private fun continueBackgroundSetup() {
+        if (!pendingBackgroundStart) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_BG_MIC)
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED && !cameraPermissionAsked) {
+            cameraPermissionAsked = true
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_BG_CAMERA)
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !notificationPermissionAsked) {
+            notificationPermissionAsked = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_BG_NOTIFICATIONS)
+            return
+        }
+        pendingBackgroundStart = false
+        runCatching {
+            val service = Intent(this, AkVoiceService::class.java).setAction(AkVoiceService.ACTION_START)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                startForegroundService(service)
+            } else {
+                startService(service)
+            }
+            setStatus("AK! ዳራ ማዳመጥ ጀምሯል። አፑን መዝጋት ትችላለህ።")
+        }.onFailure {
+            pendingBackgroundStart = false
+            setStatus("ዳራ ማዳመጥ መጀመር አልተቻለም። አፑን ክፈትና እንደገና ሞክር።")
+        }
+    }
+
+    private fun stopBackgroundListening() {
+        val stop = Intent(this, AkVoiceService::class.java).setAction(AkVoiceService.ACTION_STOP)
+        runCatching { startService(stop) }
+        pendingBackgroundStart = false
+        setStatus("የዳራ ማዳመጥ እንዲቆም ትዕዛዝ ተልኳል።")
     }
 
     private fun showAccessCodeDialog() {
@@ -454,18 +530,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.isEmpty() || grantResults[0] != PackageManager.PERMISSION_GRANTED) {
-            say("ይህን ተግባር ለማድረግ ፈቃዱ ያስፈልጋል።")
-            return
-        }
+        val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         when (requestCode) {
-            REQUEST_MIC -> if (waitingForSpeechPermission) {
-                waitingForSpeechPermission = false
-                startListening()
+            REQUEST_BG_MIC -> {
+                if (granted) continueBackgroundSetup() else {
+                    pendingBackgroundStart = false
+                    setStatus("ዳራ ማዳመጥ ለመጀመር የማይክሮፎን ፈቃድ ያስፈልጋል።")
+                }
             }
-            REQUEST_CAMERA -> if (waitingForTorchPermission) {
-                waitingForTorchPermission = false
-                toggleTorch()
+            REQUEST_BG_CAMERA, REQUEST_BG_NOTIFICATIONS -> continueBackgroundSetup()
+            REQUEST_MIC -> {
+                if (granted && waitingForSpeechPermission) {
+                    waitingForSpeechPermission = false
+                    startListening()
+                } else if (!granted) {
+                    say("የማይክሮፎን ፈቃድ ያስፈልጋል።")
+                }
+            }
+            REQUEST_CAMERA -> {
+                if (granted && waitingForTorchPermission) {
+                    waitingForTorchPermission = false
+                    toggleTorch()
+                } else if (!granted) {
+                    say("ለፍላሽ መብራት የCamera ፈቃድ ያስፈልጋል።")
+                }
             }
         }
     }

@@ -2,40 +2,38 @@
 
 AK AI is a private Android assistant prototype and installable web companion.
 
-## Android app — version 0.2.0
+## Android app — version 0.3.0 experimental voice service
 
-The Android app currently provides:
+- User-started foreground microphone service; it can continue after the Activity closes and with the screen locked while Android keeps the service alive.
+- Experimental wake phrase: say "AK" / "Hey AK", wait for "አቤት!", then speak a command. You can also say "AK, open YouTube" in one phrase.
+- Local voice actions: flashlight on/off, volume up/down/mute, battery/time, Back, Home, Recents, notifications, Quick Settings and lock screen.
+- YouTube, Camera, Wi-Fi, Bluetooth and Android Settings are opened from a notification action that you tap; Android restricts direct background Activity launches.
+- Natural language questions go to the existing private Gemini endpoint after the private access code has been saved.
+- Stop listening from the persistent notification or say "stop listening".
 
-- Amharic voice input using Android speech recognition (tap-to-talk).
-- Local phone commands for YouTube, camera, flashlight, media volume, Wi-Fi settings, Bluetooth settings, and Android Settings.
-- Gemini chat through the existing private Vercel endpoint at https://ak-ai-app.vercel.app/api/chat.
-- Secure local storage of the private access code using Android Keystore AES-GCM encryption.
-- No Gemini API key in the APK or public repository.
-- No attempt to disable or bypass Android Pattern Lock.
+## Required user setup
 
-The app asks for the same private access code used by the AK AI web app. Do not enter a Gemini API key in the Android app.
+1. Open AK AI and tap "AK! background listening".
+2. Grant microphone permission. Camera permission enables flashlight control. Notification permission lets the ongoing listening notification appear in the notification drawer.
+3. For Back/Home/Recents/Quick Settings/Lock Screen, tap "Accessibility permission" and manually enable AK AI under Android Accessibility settings. This service only calls explicit global navigation actions; it does not read screen contents or perform arbitrary taps.
+4. Keep the foreground notification visible while the microphone is active.
 
-## Important Android limitations
+## Important limitations and privacy
 
-This build uses tap-to-talk. It does not yet implement a continuous AK wake-word listener or register itself as Android's default digital assistant. Android controls microphone access, foreground services, lockscreen behavior, and assistant invocation. Wake-word behavior must be implemented against the target device's supported assistant/hotword APIs and tested on the itel A50; it must not be represented as guaranteed before that test.
+This is an experimental wake-phrase loop based on Android SpeechRecognizer. Android says SpeechRecognizer is not intended for continuous recognition; it may send audio to a remote recognition service and consume battery and data. Language availability depends on the device's recognition provider. The app tries Amharic first and falls back to English if the recognizer reports that Amharic is unsupported. The wake phrase is not a hardware-level DSP hotword and is not guaranteed to survive all itel power-management behavior, force-stop, restart or reboot. Start it again from the app after a reboot or force-stop.
 
-A regular app cannot bypass a secure Pattern Lock. Phone commands that require an unlocked device remain subject to Android's lockscreen and permission rules. Wi-Fi and Bluetooth commands open Android settings panels rather than silently overriding protected system controls.
+Android 14 requires a microphone foreground service to be started while the app is visible and RECORD_AUDIO permission is granted. This app starts it from the visible AK AI screen. Android restricts background Activity launches; voice requests for other apps and settings therefore create notifications for the user to tap. Some actions require unlocking the phone.
 
-## Free-tier safeguards
+A normal app cannot bypass a secure Pattern Lock or grant itself protected system access. Protected controls and sensitive activities remain subject to Android permissions and explicit confirmation. The accessibility service does not retrieve screen text and does not bypass the lock screen.
 
-The backend uses the gemini-3.5-flash-lite model and has no paid model fallback or paid tool integrations. Free-tier quotas can be limited or changed by Google. Keep Cloud Billing disabled on the Google project to prevent accidental paid usage. Gemini free-tier content may be used by Google to improve its products; do not send passwords, API keys, financial details, health information, or confidential data.
+The listening service may use notable battery and mobile data. Stop listening from its notification when not needed.
 
-The app is only useful for Gemini chat when these server-side Vercel variables are configured:
+## Free tier and secrets
 
-- GEMINI_API_KEY
-- AK_AI_ACCESS_CODE
+Gemini requests go through the existing private Vercel endpoint. No Gemini API key is stored in the APK. The backend has no paid model fallback. Keep Cloud Billing disabled on the Google project to avoid accidental paid usage. Free-tier limits can change; do not submit secrets or sensitive personal information.
 
-Set secrets in Vercel Project Settings Environment Variables. Never put real values in this repository or a chat message. Redeploy after changing them.
+Required server-side Vercel variables: GEMINI_API_KEY and AK_AI_ACCESS_CODE. Never commit their real values or send them in chat.
 
 ## Build
 
-A GitHub Actions workflow builds a debug APK on pushes to native-android-foundation and on manual dispatch. Download the ak-ai-debug-apk artifact from the Actions run. The debug APK is intended for personal testing, not Play Store distribution.
-
-## Web app
-
-The web app remains on main, with its Vercel API in api/chat.js. Chat history stays in the browser's local storage and is not synchronized with Supabase.
+GitHub Actions builds a debug APK on pushes to native-android-foundation. Download the ak-ai-debug-apk artifact from the successful run. This APK is for personal testing, not Play Store distribution.
