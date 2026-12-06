@@ -303,6 +303,15 @@ class AkVoiceService : Service() {
                 performAccessibilityAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "ማሳወቂያዎችን ከፍቻለሁ።")
             command.contains("quick settings") || command.contains("ፈጣን ቅንብሮች") ->
                 performAccessibilityAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, "ፈጣን ቅንብሮችን ከፍቻለሁ።")
+            command.contains("screenshot") || command.contains("screen capture") || command.contains("ስክሪንሾት") -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    performAccessibilityAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT, "የስክሪን ምስል አንስቻለሁ።")
+                } else {
+                    speakAndResume("ይህ የAndroid ስሪት Screenshot በዚህ መንገድ አይደግፍም።")
+                }
+            }
+            command.contains("unlock") || command.contains("phone unlocked") ->
+                speakAndResume("Pattern Lockን ማለፍ አልችልም። ስልኩን በPatternህ ክፈት።")
             command.contains("lock screen") || command == "lock phone" || command.contains("ስልኩን ቆልፍ") ->
                 performLockAction()
             command.contains("flashlight off") || command.contains("flash off") ||
@@ -353,7 +362,7 @@ class AkVoiceService : Service() {
             command.contains("settings") || command.contains("setting") ||
                 command.contains("ቅንብር") || command.contains("ሴቲንግ") ->
                 postAction("Phone Settings", "የስልክ ቅንብርን ለመክፈት ንካ።", Intent(Settings.ACTION_SETTINGS), "Settings ክፈት")
-            command.contains("lock") || command.contains("ቆልፍ") ->
+            command == "lock" || command == "lock phone" || command.contains("ቆልፍ") ->
                 performLockAction()
             else -> askGemini(command)
         }

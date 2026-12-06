@@ -183,7 +183,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         voiceControls.addView(stopBackground, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         val accessibility = Button(this).apply {
-            text = "የሙሉ መቆጣጠሪያ ፈቃድ (Accessibility)"
+            text = "የስልክ አሰሳ ፈቃድ (Accessibility)"
             setOnClickListener {
                 runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                     .onFailure { setStatus("Accessibility Settings መክፈት አልተቻለም።") }
