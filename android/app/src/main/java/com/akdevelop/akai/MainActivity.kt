@@ -2,95 +2,436 @@ package com.akdevelop.akai
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.text.InputType
+import android.util.Base64
 import android.view.Gravity
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
 import java.util.Locale
+import java.util.concurrent.Executors
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    companion object {
+        private const val API_URL = "https://ak-ai-app.vercel.app/api/chat"
+        private const val PREFS = "ak_ai_private_settings"
+        private const val KEY_ALIAS = "AK_AI_ACCESS_CODE_KEY"
+        private const val REQUEST_MIC = 10
+        private const val REQUEST_CAMERA = 11
+    }
+
+    private val worker = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val history = mutableListOf<Pair<String, String>>()
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
-    private lateinit var status: TextView
-    private lateinit var transcript: TextView
+    private var accessCode: String? = null
     private var torchOn = false
+    private var waitingForTorchPermission = false
+    private var waitingForSpeechPermission = false
+
+    private lateinit var status: TextView
+    private lateinit var conversation: TextView
+    private lateinit var input: EditText
+    private lateinit var sendButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(5, 13, 27)
         window.navigationBarColor = android.graphics.Color.rgb(5, 13, 27)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         tts = TextToSpeech(this, this)
         buildUi()
+        accessCode = readSecureCode()
+        if (accessCode.isNullOrBlank()) {
+            mainHandler.post { showAccessCodeDialog() }
+        } else {
+            verifySavedCode()
+        }
     }
 
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(28, 36, 28, 36)
+            setPadding(24, 24, 24, 18)
             setBackgroundColor(android.graphics.Color.rgb(5, 13, 27))
         }
-        val title = TextView(this).apply {
+
+        val heading = TextView(this).apply {
             text = "AK AI"
-            textSize = 34f
-            setTextColor(android.graphics.Color.rgb(65, 220, 255))
+            textSize = 30f
             gravity = Gravity.CENTER
+            setTextColor(android.graphics.Color.rgb(65, 220, 255))
+            setPadding(0, 4, 0, 4)
+        }
+        val tagline = TextView(this).apply {
+            text = "የግል ረዳት • AK DEVELOP"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(android.graphics.Color.LTGRAY)
+            setPadding(0, 0, 0, 12)
         }
         status = TextView(this).apply {
-            text = "Private Android assistant • Pattern lock stays enabled"
-            textSize = 14f
-            setTextColor(android.graphics.Color.LTGRAY)
-            gravity = Gravity.CENTER
-            setPadding(0, 18, 0, 20)
+            text = "AK AI ዝግጁ ነው። ማይክሮፎንን ወይም የጽሑፍ መልዕክትን ተጠቀም።"
+            textSize = 13f
+            setTextColor(android.graphics.Color.rgb(65, 220, 255))
+            setPadding(8, 8, 8, 12)
         }
-        transcript = TextView(this).apply {
-            text = "Tap the microphone and speak a command."
-            textSize = 18f
+        conversation = TextView(this).apply {
+            text = "AK AI: ሰላም! አቤት።\n\n"
+            textSize = 16f
             setTextColor(android.graphics.Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(8, 24, 8, 24)
+            setPadding(14, 14, 14, 14)
+            setTextIsSelectable(true)
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(conversation)
+        }
+        val messageBox = EditText(this).apply {
+            hint = "AK AIን ጠይቅ..."
+            setHintTextColor(android.graphics.Color.GRAY)
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 16f
+            maxLines = 4
+            setPadding(14, 12, 14, 12)
+            setBackgroundColor(android.graphics.Color.rgb(20, 34, 52))
+        }
+        input = messageBox
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val mic = Button(this).apply {
-            text = "Speak to AK"
+            text = "🎙 ተናገር"
             setOnClickListener { startListening() }
         }
-        val settings = Button(this).apply {
-            text = "Phone settings"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        sendButton = Button(this).apply {
+            text = "ላክ"
+            setOnClickListener { sendMessage(input.text.toString()) }
         }
-        root.addView(title); root.addView(status); root.addView(transcript); root.addView(mic); root.addView(settings)
+        row.addView(mic, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(sendButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val phone = Button(this).apply {
+            text = "የስልክ Settings"
+            setOnClickListener {
+                runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                    .onFailure { setStatus("Settings መክፈት አልተቻለም።") }
+            }
+        }
+        val access = Button(this).apply {
+            text = "AI ግንኙነት"
+            setOnClickListener { showAccessCodeDialog() }
+        }
+        tools.addView(phone, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        tools.addView(access, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        root.addView(heading)
+        root.addView(tagline)
+        root.addView(status)
+        root.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        root.addView(input, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        root.addView(row)
+        root.addView(tools)
         setContentView(root)
     }
 
+    private fun showAccessCodeDialog() {
+        val field = EditText(this).apply {
+            hint = "በድር ስሪቱ የምትጠቀምበት የግል ኮድ"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            maxLines = 1
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("AK AI የግል መዳረሻ")
+            .setMessage("የAK AI የግል access codeህን አስገባ። የGemini API key አታስገባ።")
+            .setView(field)
+            .setPositiveButton("አረጋግጥ", null)
+            .setNegativeButton("ተወው", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val code = field.text.toString().trim()
+                if (code.isEmpty()) {
+                    field.error = "ኮዱን አስገባ"
+                    return@setOnClickListener
+                }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                setStatus("የAK AI ግንኙነት እየተረጋገጠ ነው...")
+                worker.execute {
+                    try {
+                        apiRequest(JSONObject().put("action", "check"), code)
+                        saveSecureCode(code)
+                        accessCode = code
+                        mainHandler.post {
+                            dialog.dismiss()
+                            setStatus("AI ተገናኝቷል። ጥያቄህን ላክ።")
+                            appendChat("AK AI", "የAI ግንኙነት ተሳክቷል።")
+                        }
+                    } catch (error: Exception) {
+                        mainHandler.post {
+                            dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                            setStatus(error.message ?: "ግንኙነት አልተሳካም።")
+                        }
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun verifySavedCode() {
+        val code = accessCode ?: return
+        worker.execute {
+            try {
+                apiRequest(JSONObject().put("action", "check"), code)
+                mainHandler.post { setStatus("AI ተገናኝቷል። አቤት!") }
+            } catch (error: Exception) {
+                clearSecureCode()
+                accessCode = null
+                mainHandler.post {
+                    setStatus("የመዳረሻ ኮድ አልተረጋገጠም። እንደገና አስገባ።")
+                    showAccessCodeDialog()
+                }
+            }
+        }
+    }
+
+    private fun sendMessage(raw: String) {
+        val message = raw.trim()
+        if (message.isEmpty()) return
+        input.text.clear()
+
+        if (executePhoneCommand(message)) return
+
+        val code = accessCode
+        if (code.isNullOrBlank()) {
+            appendChat("AK AI", "መጀመሪያ የAI ግንኙነትን አድርግ።")
+            showAccessCodeDialog()
+            return
+        }
+
+        appendChat("አንተ", message)
+        history.add("user" to message)
+        while (history.size > 8) history.removeAt(0)
+        sendButton.isEnabled = false
+        setStatus("AK AI እያሰበ ነው...")
+        worker.execute {
+            try {
+                val messages = JSONArray()
+                history.forEach { item ->
+                    messages.put(JSONObject().put("role", item.first).put("text", item.second))
+                }
+                val response = apiRequest(JSONObject().put("messages", messages), code)
+                val answer = response.optString("reply").trim()
+                if (answer.isEmpty()) error("AK AI ባዶ መልስ መልሷል።")
+                history.add("assistant" to answer)
+                while (history.size > 8) history.removeAt(0)
+                mainHandler.post {
+                    appendChat("AK AI", answer)
+                    setStatus("AK AI ዝግጁ ነው።")
+                    speak(answer.take(350))
+                    sendButton.isEnabled = true
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    appendChat("AK AI", error.message ?: "ስህተት ተፈጥሯል።")
+                    setStatus("ግንኙነት አልተሳካም።")
+                    sendButton.isEnabled = true
+                    if (error.message?.contains("UNAUTHORIZED", true) == true) {
+                        clearSecureCode()
+                        accessCode = null
+                        showAccessCodeDialog()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun apiRequest(body: JSONObject, code: String): JSONObject {
+        val connection = (URL(API_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 35000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("x-ak-access-code", code)
+        }
+        try {
+            connection.outputStream.use { output ->
+                output.write(body.toString().toByteArray(Charsets.UTF_8))
+            }
+            val statusCode = connection.responseCode
+            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = runCatching { JSONObject(responseText) }.getOrElse { JSONObject() }
+            if (statusCode !in 200..299) {
+                val codeName = json.optString("code")
+                val detail = json.optString("error", "Server error ($statusCode)")
+                throw IllegalStateException(if (codeName.isBlank()) detail else "$codeName: $detail")
+            }
+            return json
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun executePhoneCommand(raw: String): Boolean {
+        val command = raw.lowercase(Locale.ROOT)
+        when {
+            command.contains("youtube") || command.contains("ዩቲዩብ") || command.contains("ዩቱብ") -> {
+                val launch = packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+                if (launch == null) say("YouTube በስልክህ ላይ አልተገኘም።")
+                else runCatching { startActivity(launch); say("YouTube እከፍታለሁ።") }
+                    .onFailure { say("YouTube መክፈት አልተቻለም።") }
+            }
+            command.contains("camera") || command.contains("ካሜራ") -> {
+                runCatching {
+                    startActivity(Intent(MediaStore.ACTION_IMAGE_CAPTURE))
+                    say("ካሜራውን እከፍታለሁ።")
+                }.onFailure { say("ካሜራ መክፈት አልተቻለም።") }
+            }
+            command.contains("flashlight") || command.contains("torch") ||
+                command.contains("ፍላሽ") || command.contains("ብርሃን") -> toggleTorch()
+            command.contains("volume up") || command.contains("ድምፅ ጨምር") ||
+                command.contains("ድምጽ ጨምር") -> changeVolume(1)
+            command.contains("volume down") || command.contains("ድምፅ ቀንስ") ||
+                command.contains("ድምጽ ቀንስ") -> changeVolume(-1)
+            command.contains("wifi") || command.contains("wi-fi") || command.contains("ዋይፋይ") -> {
+                openSettingsPanel(Settings.Panel.ACTION_WIFI, "Wi-Fi")
+            }
+            command.contains("bluetooth") || command.contains("ብሉቱዝ") -> {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                    say("የBluetooth ቅንብርን እከፍታለሁ።")
+                }.onFailure { say("Bluetooth Settings መክፈት አልተቻለም።") }
+            }
+            command.contains("settings") || command.contains("ሴቲንግ") ||
+                command.contains("ቅንብር") -> {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                    say("የስልክ ቅንብርን እከፍታለሁ።")
+                }.onFailure { say("Settings መክፈት አልተቻለም።") }
+            }
+            command.contains("lock") || command.contains("ቆልፍ") -> {
+                say("Pattern Lock እንደተቀመጠ ይቆያል። ስልኩን በእጅህ ቆልፍ።")
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    private fun openSettingsPanel(action: String, label: String) {
+        runCatching {
+            startActivity(Intent(action))
+            say("$label ቅንብርን እከፍታለሁ።")
+        }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+                .onSuccess { say("$label Settings እከፍታለሁ።") }
+                .onFailure { say("$label Settings መክፈት አልተቻለም።") }
+        }
+    }
+
+    private fun changeVolume(direction: Int) {
+        runCatching {
+            val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+            val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            audio.setStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                (current + direction).coerceIn(0, max),
+                0
+            )
+            say(if (direction > 0) "ድምፅን ጨምሬያለሁ።" else "ድምፅን ቀንሻለሁ።")
+        }.onFailure { say("የድምፅ መቆጣጠሪያው አልተሳካም።") }
+    }
+
+    private fun toggleTorch() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            waitingForTorchPermission = true
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+            return
+        }
+        runCatching {
+            val manager = getSystemService(CAMERA_SERVICE) as CameraManager
+            val id = manager.cameraIdList.firstOrNull {
+                manager.getCameraCharacteristics(it)
+                    .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: error("Flash hardware unavailable")
+            torchOn = !torchOn
+            manager.setTorchMode(id, torchOn)
+            say(if (torchOn) "ፍላሹን አብርቻለሁ።" else "ፍላሹን አጥፍቻለሁ።")
+        }.onFailure { say("ፍላሹን መቆጣጠር አልተቻለም።") }
+    }
+
     private fun startListening() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { say("Speech recognition is unavailable."); return }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            say("የድምፅ መለየት አገልግሎት በስልኩ ላይ አልተገኘም።")
+            return
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10); return
+            waitingForSpeechPermission = true
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
+            return
         }
         recognizer?.destroy()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
-            sr.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { status.text = "Listening…" }
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { speech ->
+            speech.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { setStatus("እየሰማሁ ነው...") }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { status.text = "Processing…" }
-                override fun onError(error: Int) { status.text = "Couldn't hear that. Tap to retry." }
+                override fun onEndOfSpeech() { setStatus("ድምፅህን እየተረጎምኩ ነው...") }
+                override fun onError(error: Int) {
+                    setStatus("ድምፅህ አልተለየም። እንደገና ሞክር።")
+                }
                 override fun onResults(results: Bundle?) {
-                    val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    transcript.text = words
-                    handleCommand(words.lowercase(Locale.ROOT))
+                    val words = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull().orEmpty()
+                    if (words.isNotBlank()) sendMessage(words)
+                    else setStatus("ምንም የተለየ ንግግር የለም።")
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -98,78 +439,110 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "am-ET")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "am-ET")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             }
-            sr.startListening(intent)
+            runCatching { speech.startListening(intent) }
+                .onFailure { setStatus("ማይክሮፎኑን ማስነሳት አልተቻለም።") }
         }
     }
 
-    private fun handleCommand(command: String) {
-        when {
-            command.contains("youtube") -> launchPackage("com.google.android.youtube", "YouTube")
-            command.contains("camera") || command.contains("ካሜራ") ->
-                runCatching { startActivity(Intent("android.media.action.IMAGE_CAPTURE")); say("Opening camera.") }
-                    .onFailure { say("I couldn't open the camera.") }
-            command.contains("flashlight") || command.contains("ፍላሽ") -> toggleTorch()
-            command.contains("volume up") || command.contains("ድምፅ ጨምር") -> changeVolume(1)
-            command.contains("volume down") || command.contains("ድምፅ ቀንስ") -> changeVolume(-1)
-            command.contains("wifi") || command.contains("ዋይፋይ") -> openPanel(Settings.Panel.ACTION_WIFI)
-            command.contains("bluetooth") || command.contains("ብሉቱዝ") -> openPanel(Settings.Panel.ACTION_BLUETOOTH)
-            command.contains("settings") || command.contains("ሴቲንግ") ->
-                runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)); say("Opening settings.") }
-                    .onFailure { say("I couldn't open settings.") }
-            command.contains("lock") || command.contains("ቆልፍ") ->
-                say("Pattern lock remains enabled. Please lock the phone manually.")
-            else -> say("I heard you. This command is not supported yet.")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (grantResults.isEmpty() || grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+            say("ይህን ተግባር ለማድረግ ፈቃዱ ያስፈልጋል።")
+            return
+        }
+        when (requestCode) {
+            REQUEST_MIC -> if (waitingForSpeechPermission) {
+                waitingForSpeechPermission = false
+                startListening()
+            }
+            REQUEST_CAMERA -> if (waitingForTorchPermission) {
+                waitingForTorchPermission = false
+                toggleTorch()
+            }
         }
     }
 
-    private fun launchPackage(packageName: String, label: String) {
-        val launch = packageManager.getLaunchIntentForPackage(packageName)
-        if (launch == null) say("$label is not installed.")
-        else runCatching { startActivity(launch); say("Opening $label.") }.onFailure { say("Couldn't open $label.") }
+    private fun appendChat(speaker: String, message: String) {
+        conversation.append("$speaker:\n$message\n\n")
     }
 
-    private fun openPanel(action: String) {
-        runCatching { startActivity(Intent(action)); say("Opening controls.") }
-            .onFailure { say("This control panel is unavailable. Open Settings manually.") }
-    }
-
-    private fun changeVolume(direction: Int) {
-        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
-        val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (current + direction).coerceIn(0, max), 0)
-        say(if (direction > 0) "Volume increased." else "Volume decreased.")
-    }
-
-    private fun toggleTorch() {
-        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), 11); return
-        }
-        runCatching {
-            val manager = getSystemService(CAMERA_SERVICE) as CameraManager
-            val id = manager.cameraIdList.firstOrNull {
-                manager.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            } ?: error("No flash")
-            torchOn = !torchOn
-            manager.setTorchMode(id, torchOn)
-            say(if (torchOn) "Flashlight on." else "Flashlight off.")
-        }.onFailure { say("I couldn't control the flashlight.") }
+    private fun setStatus(message: String) {
+        status.text = message
     }
 
     private fun say(message: String) {
-        status.text = message
-        tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "ak-response")
+        setStatus(message)
+        appendChat("AK AI", message)
+        speak(message)
+    }
+
+    private fun speak(message: String) {
+        tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "ak-ai-response")
     }
 
     override fun onInit(result: Int) {
         if (result == TextToSpeech.SUCCESS) {
-            val am = Locale("am", "ET")
-            tts?.language = if ((tts?.isLanguageAvailable(am) ?: -2) >= TextToSpeech.LANG_AVAILABLE) am else Locale.US
+            val amharic = Locale("am", "ET")
+            val available = tts?.isLanguageAvailable(amharic) ?: TextToSpeech.LANG_NOT_SUPPORTED
+            tts?.language = if (available >= TextToSpeech.LANG_AVAILABLE) amharic else Locale.US
         }
     }
 
+    private fun readSecureCode(): String? {
+        return runCatching {
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            val iv = Base64.decode(prefs.getString("iv", null), Base64.NO_WRAP)
+            val encrypted = Base64.decode(prefs.getString("ciphertext", null), Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, loadOrCreateKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(encrypted), Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    private fun saveSecureCode(value: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, loadOrCreateKey())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .apply()
+    }
+
+    private fun clearSecureCode() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().clear().apply()
+    }
+
+    private fun loadOrCreateKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = store.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
     override fun onDestroy() {
-        recognizer?.destroy(); tts?.shutdown(); super.onDestroy()
+        recognizer?.destroy()
+        tts?.shutdown()
+        worker.shutdownNow()
+        super.onDestroy()
     }
 }
