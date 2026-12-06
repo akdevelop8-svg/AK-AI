@@ -239,7 +239,10 @@ class AkVoiceService : Service() {
                 override fun onResults(results: android.os.Bundle?) {
                     val transcript = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     destroyRecognizer()
-                    if (transcript.isNotBlank()) {\n                        consecutiveNoMatches = 0\n                        processTranscript(transcript)\n                    } else scheduleListening(500)
+                    if (transcript.isNotBlank()) {
+                        consecutiveNoMatches = 0
+                        processTranscript(transcript)
+                    } else scheduleListening(500)
                 }
                 override fun onPartialResults(partialResults: android.os.Bundle?) {}
                 override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
