@@ -63,6 +63,7 @@ class AkVoiceService : Service() {
     private var restartQueued = false
     private var requestNumber = 0
     private var armedUntil = 0L
+    private var consecutiveNoMatches = 0
     private var speechLanguage = "am-ET"
 
     override fun onCreate() {
@@ -106,11 +107,11 @@ class AkVoiceService : Service() {
         try {
             val notification = buildListeningNotification("እየተዘጋጀሁ ነው...")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-                }
-                startForeground(NOTIFICATION_ID, notification, types)
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
@@ -211,6 +212,16 @@ class AkVoiceService : Service() {
                         updateListeningNotification("የማይክሮፎን ፈቃድ የለም። AK AIን ክፈት።")
                         return
                     }
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH) {
+                        consecutiveNoMatches += 1
+                        if (speechLanguage != "en-US" && consecutiveNoMatches >= 3) {
+                            speechLanguage = "en-US"
+                            consecutiveNoMatches = 0
+                            updateListeningNotification("የአማርኛ ንግግር 3 ጊዜ አልተለየም፤ English የAK! ጥሪን እየሞከርኩ ነው።")
+                            scheduleListening(900)
+                            return
+                        }
+                    }
                     if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
                         error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
                         if (speechLanguage != "en-US") {
@@ -228,7 +239,7 @@ class AkVoiceService : Service() {
                 override fun onResults(results: android.os.Bundle?) {
                     val transcript = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     destroyRecognizer()
-                    if (transcript.isNotBlank()) processTranscript(transcript) else scheduleListening(500)
+                    if (transcript.isNotBlank()) {\n                        consecutiveNoMatches = 0\n                        processTranscript(transcript)\n                    } else scheduleListening(500)
                 }
                 override fun onPartialResults(partialResults: android.os.Bundle?) {}
                 override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
@@ -240,8 +251,8 @@ class AkVoiceService : Service() {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 400L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
             }
             recognizer.startListening(request)
         } catch (error: Exception) {
@@ -264,7 +275,7 @@ class AkVoiceService : Service() {
 
     private fun processTranscript(raw: String) {
         val heard = cleanTranscript(raw)
-        val wakePhrases = listOf("hey ak", "okay ak", "ok ak", "hey ak ai", "ak ai", "a k", "ak", "ኤኬ", "ኤ ኬ")
+        // Match longer wake phrases first so "hey AK AI" is not parsed as command "AI".\n        val wakePhrases = listOf("hey ak ai", "okay ak ai", "ok ak ai", "hey a k", "okay a k", "ok a k", "hey ak", "okay ak", "ok ak", "ak ai", "a k", "ak", "ኤ ኬ", "ኤኬ")
         var command: String? = null
         for (phrase in wakePhrases) {
             if (heard == phrase) { command = ""; break }
